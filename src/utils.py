@@ -1,95 +1,107 @@
 import os
 import sys
-
 import numpy as np 
 import pandas as pd
-import dill
 import pickle
-from sklearn.metrics import r2_score
+from sklearn.metrics import r2_score, f1_score
 from sklearn.model_selection import GridSearchCV
-from sklearn.metrics import f1_score
-
 
 from src.exception import CustomException
 
 def save_object(file_path, obj):
     try:
         dir_path = os.path.dirname(file_path)
-
         os.makedirs(dir_path, exist_ok=True)
-
         with open(file_path, "wb") as file_obj:
             pickle.dump(obj, file_obj)
-
     except Exception as e:
         raise CustomException(e, sys)
-    
-def evaluate_models(X_train, y_train, X_test, y_test, models, param):
-    try:
-        report = {}
-        best_model = None
-        best_score = 0
 
-        for name, model in models.items():
-            gs = GridSearchCV(model, param[name], cv=3)
-            gs.fit(X_train, y_train)
-            
+# -------------------------
+# Regression evaluation
+# -------------------------
+from sklearn.model_selection import GridSearchCV
+import numpy as np
 
-            best_estimator = gs.best_estimator_
+def evaluate_models_classification(X_train, y_train, X_test, y_test, models, param):
+    """
+    Returns: (model_report: dict[str,float], best_model_name: str, best_model: estimator)
+    scoring: accuracy
+    """
+    model_report = {}
+    best_model_name = None
+    best_model = None
+    best_score = -np.inf
+    errors = {}
 
-            
-            y_pred = best_estimator.predict(X_test)
+    for model_name, model in models.items():
+        try:
+            grid = param.get(model_name, {})
+            # Allow empty grids
+            if grid:
+                gs = GridSearchCV(model, param_grid=grid, cv=3, scoring='accuracy', n_jobs=-1, error_score='raise')
+                gs.fit(X_train, y_train)
+                tuned_model = gs.best_estimator_
+            else:
+                tuned_model = model.fit(X_train, y_train)
 
-            y_test_pred = best_estimator.predict(X_test)
+            # evaluate
+            y_pred = tuned_model.predict(X_test)
+            from sklearn.metrics import accuracy_score
+            score = accuracy_score(y_test, y_pred)
 
-            # Use weighted F1 to handle class imbalance safely
-            score = f1_score(y_test, y_pred, average='weighted')
-            report[name] = score
-
+            model_report[model_name] = score
             if score > best_score:
                 best_score = score
-                best_model = best_estimator
+                best_model_name = model_name
+                best_model = tuned_model
+        except Exception as e:
+            errors[model_name] = repr(e)
 
-        return report,best_model
+    if not model_report and errors:
+        # Surface the first concrete error to help debugging
+        first_model, first_err = next(iter(errors.items()))
+        raise CustomException(f"All classification fits failed. Example [{first_model}] error: {first_err}", sys)
 
-    except Exception as e:
-        raise CustomException(e, sys)
-    
-'''def evaluate_models(X_train, y_train,X_test,y_test,models,param):
-    try:
-        report = {}
+    return model_report, best_model_name, best_model
 
-        for i in range(len(list(models))):
-            model = list(models.values())[i]
-            para=param[list(models.keys())[i]]
 
-            gs = GridSearchCV(model,para,cv=3)
-            gs.fit(X_train,y_train)
+def evaluate_models_regression(X_train, y_train, X_test, y_test, models, param):
+    """
+    Returns: (model_report: dict[str,float], best_model_name: str, best_model: estimator)
+    scoring: R^2
+    """
+    model_report = {}
+    best_model_name = None
+    best_model = None
+    best_score = -np.inf
+    errors = {}
 
-            model.set_params(**gs.best_params_)
-            model.fit(X_train,y_train)
+    for model_name, model in models.items():
+        try:
+            grid = param.get(model_name, {})
+            if grid:
+                gs = GridSearchCV(model, param_grid=grid, cv=3, scoring='r2', n_jobs=-1, error_score='raise')
+                gs.fit(X_train, y_train)
+                tuned_model = gs.best_estimator_
+            else:
+                tuned_model = model.fit(X_train, y_train)
 
-            #model.fit(X_train, y_train)  # Train model
+            # evaluate
+            y_pred = tuned_model.predict(X_test)
+            from sklearn.metrics import r2_score
+            score = r2_score(y_test, y_pred)
 
-            y_train_pred = model.predict(X_train)
+            model_report[model_name] = score
+            if score > best_score:
+                best_score = score
+                best_model_name = model_name
+                best_model = tuned_model
+        except Exception as e:
+            errors[model_name] = repr(e)
 
-            y_test_pred = model.predict(X_test)
+    if not model_report and errors:
+        first_model, first_err = next(iter(errors.items()))
+        raise CustomException(f"All regression fits failed. Example [{first_model}] error: {first_err}", sys)
 
-            train_model_score = r2_score(y_train, y_train_pred)
-
-            test_model_score = r2_score(y_test, y_test_pred)
-
-            report[list(models.keys())[i]] = test_model_score
-
-        return report
-
-    except Exception as e:
-        raise CustomException(e, sys)'''
-    
-def load_object(file_path):
-    try:
-        with open(file_path, "rb") as file_obj:
-            return pickle.load(file_obj)
-
-    except Exception as e:
-        raise CustomException(e, sys)
+    return model_report, best_model_name, best_model
