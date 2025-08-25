@@ -13,7 +13,7 @@ It includes:
 ## 🚀 Features
 
 ✅ Automatic classification/regression selection  
-✅ Model selection with GridSearchCV  
+✅ Model selection with RandomForest  
 ✅ Cleaned pipeline with logging & error handling  
 ✅ Easily extendable to any structured CSV dataset  
 ✅ Future-ready structure for deployment (API & UI ready)
